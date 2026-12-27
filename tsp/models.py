@@ -171,6 +171,8 @@ class SolutionStatus:
     NODE_LIMIT = "node_limit"
     CANCELLED = "cancelled"
     GAP_REACHED = "gap_reached"
+    HEURISTIC_TOUR = "heuristic_tour"
+    NOT_FOUND = "not_found"
     ERROR = "error"
 
 
@@ -235,6 +237,7 @@ class SolverCapabilities:
     supports_gap_tolerance: bool = False
     supports_cancel: bool = False
     supports_sensitivity: bool = False
+    supports_ant_parameters: bool = False
 
 
 @dataclass

@@ -172,6 +172,57 @@ class SolveTab(QWidget):
         options_form.addRow(options_hint)
         right_layout.addWidget(options_group)
 
+        self.aco_group = QGroupBox("Параметры ACO")
+        aco_form = QFormLayout(self.aco_group)
+        aco_form.setSpacing(6)
+        self.aco_ants_spin = QSpinBox()
+        self.aco_ants_spin.setRange(1, 1000)
+        self.aco_ants_spin.setValue(10)
+        self.aco_iterations_spin = QSpinBox()
+        self.aco_iterations_spin.setRange(1, 100000)
+        self.aco_iterations_spin.setValue(100)
+        self.aco_alpha_spin = QDoubleSpinBox()
+        self.aco_alpha_spin.setRange(0.0, 10.0)
+        self.aco_alpha_spin.setDecimals(2)
+        self.aco_alpha_spin.setSingleStep(0.1)
+        self.aco_alpha_spin.setValue(1.5)
+        self.aco_beta_spin = QDoubleSpinBox()
+        self.aco_beta_spin.setRange(0.0, 10.0)
+        self.aco_beta_spin.setDecimals(2)
+        self.aco_beta_spin.setSingleStep(0.1)
+        self.aco_beta_spin.setValue(3.0)
+        self.aco_rho_spin = QDoubleSpinBox()
+        self.aco_rho_spin.setRange(0.0, 0.99)
+        self.aco_rho_spin.setDecimals(2)
+        self.aco_rho_spin.setSingleStep(0.05)
+        self.aco_rho_spin.setValue(0.15)
+        self.aco_q_spin = QDoubleSpinBox()
+        self.aco_q_spin.setRange(0.01, 10000.0)
+        self.aco_q_spin.setDecimals(2)
+        self.aco_q_spin.setValue(100.0)
+        self.aco_initial_spin = QDoubleSpinBox()
+        self.aco_initial_spin.setRange(0.01, 10.0)
+        self.aco_initial_spin.setDecimals(2)
+        self.aco_initial_spin.setValue(1.0)
+        self.aco_stagnation_spin = QSpinBox()
+        self.aco_stagnation_spin.setRange(0, 100000)
+        self.aco_stagnation_spin.setValue(20)
+        self.aco_stagnation_spin.setSpecialValueText("без остановки")
+        aco_form.addRow("Муравьёв:", self.aco_ants_spin)
+        aco_form.addRow("Итераций:", self.aco_iterations_spin)
+        aco_form.addRow("alpha (феромон):", self.aco_alpha_spin)
+        aco_form.addRow("beta (близость):", self.aco_beta_spin)
+        aco_form.addRow("Испарение rho:", self.aco_rho_spin)
+        aco_form.addRow("Отложение Q:", self.aco_q_spin)
+        aco_form.addRow("Начальный феромон:", self.aco_initial_spin)
+        aco_form.addRow("Стагнация (итер.):", self.aco_stagnation_spin)
+        aco_hint = QLabel("Параметры используются муравьиным алгоритмом (ACO).")
+        aco_hint.setWordWrap(True)
+        aco_hint.setObjectName("MutedLabel")
+        aco_form.addRow(aco_hint)
+        self.aco_group.setVisible(False)
+        right_layout.addWidget(self.aco_group)
+
         log_group = QGroupBox("Журнал")
         log_layout = QVBoxLayout(log_group)
         self.log = QPlainTextEdit()
@@ -260,6 +311,7 @@ class SolveTab(QWidget):
             gap_tolerance=self.gap_spin.value() / 100.0,
             seed=None,
             cancel_event=self._cancel_event,
+            extra=self._collect_solver_extra(info),
         )
         self._set_busy(True)
         self.banner.setVisible(False)
@@ -326,6 +378,19 @@ class SolveTab(QWidget):
         self.time_limit_spin.setEnabled(enabled and caps.supports_time_limit)
         self.max_nodes_spin.setEnabled(enabled and caps.supports_max_nodes)
         self.gap_spin.setEnabled(enabled and caps.supports_gap_tolerance)
+        show_ant = bool(caps.supports_ant_parameters)
+        self.aco_group.setVisible(show_ant)
+        for widget in (
+            self.aco_ants_spin,
+            self.aco_iterations_spin,
+            self.aco_alpha_spin,
+            self.aco_beta_spin,
+            self.aco_rho_spin,
+            self.aco_q_spin,
+            self.aco_initial_spin,
+            self.aco_stagnation_spin,
+        ):
+            widget.setEnabled(enabled and show_ant)
         if not caps.supports_time_limit:
             self.time_limit_spin.setToolTip("Этот метод не поддерживает лимит времени.")
         else:
@@ -338,6 +403,20 @@ class SolveTab(QWidget):
             self.btn_stop.setToolTip("Этот метод нельзя прервать.")
         else:
             self.btn_stop.setToolTip("Запросить остановку поиска.")
+
+    def _collect_solver_extra(self, info) -> dict:
+        if not info.capabilities.supports_ant_parameters:
+            return {}
+        return {
+            "num_ants": self.aco_ants_spin.value(),
+            "num_iterations": self.aco_iterations_spin.value(),
+            "alpha": self.aco_alpha_spin.value(),
+            "beta": self.aco_beta_spin.value(),
+            "rho": self.aco_rho_spin.value(),
+            "q": self.aco_q_spin.value(),
+            "initial_level": self.aco_initial_spin.value(),
+            "stagnation_limit": self.aco_stagnation_spin.value(),
+        }
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -385,6 +464,8 @@ class SolveTab(QWidget):
             SolutionStatus.CANCELLED: "Поиск остановлен",
             SolutionStatus.NODE_LIMIT: "Лимит узлов",
             SolutionStatus.GAP_REACHED: "Достигнут заданный gap",
+            SolutionStatus.HEURISTIC_TOUR: "Эвристический тур (не доказан оптимум)",
+            SolutionStatus.NOT_FOUND: "Тур не найден",
             SolutionStatus.ERROR: "Ошибка",
         }.get(solution.status, solution.status)
 
@@ -432,10 +513,16 @@ class SolveTab(QWidget):
 
         self._append_log(solution.message)
         stats = solution.stats
-        self._append_log(
+        stats_line = (
             f"Время: {stats.elapsed:.3f} с · задач о назначениях: {stats.assignment_solves} "
             f"· узлов: {stats.nodes_explored} · отсечено: {stats.nodes_pruned}"
         )
+        if "iterations_completed" in stats.extra:
+            stats_line += (
+                f" · итераций: {stats.extra['iterations_completed']}"
+                f"/{stats.extra.get('num_iterations', '?')}"
+            )
+        self._append_log(stats_line)
 
     def _clear_result(self) -> None:
         for label in (

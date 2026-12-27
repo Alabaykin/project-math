@@ -12,6 +12,7 @@ from .registry import (
 # Импорт регистрирует реализации в реестре.
 from .hungarian import HungarianSolver  # noqa: E402,F401
 from .little import LittleSolver
+from .ant_colony import AntColonySolver
 
 __all__ = [
     "Solver",
@@ -22,4 +23,5 @@ __all__ = [
     "solver_infos",
     "HungarianSolver",
     "LittleSolver",
+    "AntColonySolver",
 ]
