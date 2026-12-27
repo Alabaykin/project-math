@@ -86,7 +86,7 @@ class MainWindow(QMainWindow):
         solve_menu = self.menuBar().addMenu("Решение")
         solve_action = QAction("Решить", self)
         solve_action.setShortcut("F5")
-        solve_action.triggered.connect(self.solve_tab.solve)
+        solve_action.triggered.connect(self._solve_from_menu)
         solve_menu.addAction(solve_action)
 
         help_menu = self.menuBar().addMenu("Справка")
@@ -112,9 +112,15 @@ class MainWindow(QMainWindow):
         self.data_tab.set_instance(instance, emit=True)
 
     # --------------------------------------------------------------- signals
-    def _on_instance_changed(self, instance: Instance) -> None:
+    def _on_instance_changed(self, instance: Instance | None) -> None:
+        self._last_solution = None
         self.solve_tab.set_instance(instance)
+        self.sensitivity_tab.set_solution(None)
         self.sensitivity_tab.set_instance(instance)
+        if instance is None:
+            self.instance_status.setText("Ошибка ввода")
+            self.setWindowTitle("TSP Lab — проверьте данные")
+            return
         symmetry = "симметричная" if instance.is_symmetric() else "асимметричная"
         self.instance_status.setText(
             f"{instance.n} городов · {symmetry} · {instance.name}"
@@ -128,6 +134,7 @@ class MainWindow(QMainWindow):
     def _on_busy_changed(self, busy: bool) -> None:
         # На время длинного поиска блокируем редактирование данных.
         self.data_tab.setEnabled(not busy)
+        self.menuBar().setEnabled(not busy)
         self.statusBar().showMessage(
             "Идёт поиск решения…" if busy else "Готово", 0 if busy else 4000
         )
@@ -136,6 +143,14 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(message, 8000)
 
     # ---------------------------------------------------------------- actions
+    def _solve_from_menu(self) -> None:
+        if self.solve_tab.btn_solve.isEnabled():
+            self.tabs.setCurrentWidget(self.solve_tab)
+            self.solve_tab.solve()
+        else:
+            self.tabs.setCurrentWidget(self.data_tab)
+            self._show_status("Проверьте матрицу и координаты городов.")
+
     def _show_about(self) -> None:
         QMessageBox.about(
             self,

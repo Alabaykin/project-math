@@ -8,7 +8,7 @@ import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import FancyArrowPatch
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -33,7 +33,9 @@ class MatrixTableWidget(QTableWidget):
         self.setAlternatingRowColors(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
-        self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        # Автоподбор для каждой строки повторно обходит таблицу при заполнении.
+        self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self.verticalHeader().setDefaultSectionSize(max(32, self.fontMetrics().height() + 10))
         self.itemChanged.connect(self._on_item_changed)
 
     def set_instance(self, instance: Instance) -> None:
@@ -70,11 +72,12 @@ class MatrixTableWidget(QTableWidget):
 
     def _apply_header_mode(self, n: int) -> None:
         header = self.horizontalHeader()
+        header.setMinimumSectionSize(82)
         if n <= 16:
             header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         else:
             header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-            self.setDefaultSectionSize(68)
+            header.setDefaultSectionSize(90)
 
     def matrix(self) -> np.ndarray:
         n = self.rowCount()
@@ -105,13 +108,15 @@ class MatrixTableWidget(QTableWidget):
             return
         if item.row() == item.column():
             return
-        try:
-            parse_number(item.text())
-            item.setBackground(QColor("#ffffff"))
-            item.setToolTip("")
-        except ValueError as exc:
-            item.setBackground(QColor("#fee2e2"))
-            item.setToolTip(str(exc))
+        # Изменение цвета и подсказки тоже вызывает itemChanged.
+        with QSignalBlocker(self):
+            try:
+                parse_number(item.text())
+                item.setBackground(QColor())
+                item.setToolTip("")
+            except ValueError as exc:
+                item.setBackground(QColor("#fee2e2"))
+                item.setToolTip(str(exc))
         self.matrixEdited.emit()
 
 
@@ -184,14 +189,15 @@ class CityTableWidget(QTableWidget):
             return
         if item.column() in (1, 2):
             text = item.text().strip()
-            try:
-                if text:
-                    parse_coordinate(text)
-                item.setBackground(QColor("#ffffff"))
-                item.setToolTip("")
-            except ValueError as exc:
-                item.setBackground(QColor("#fee2e2"))
-                item.setToolTip(str(exc))
+            with QSignalBlocker(self):
+                try:
+                    if text:
+                        parse_coordinate(text)
+                    item.setBackground(QColor())
+                    item.setToolTip("")
+                except ValueError as exc:
+                    item.setBackground(QColor("#fee2e2"))
+                    item.setToolTip(str(exc))
         self.citiesEdited.emit()
 
 

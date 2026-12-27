@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from secrets import randbelow
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
@@ -48,6 +49,7 @@ class DataTab(QWidget):
         super().__init__(parent)
         self._instance: Instance | None = None
         self._loading = False
+        self._valid = False
         self._build_ui()
 
     # ------------------------------------------------------------------ UI
@@ -101,39 +103,40 @@ class DataTab(QWidget):
         generation_form.addRow("Тип:", self.kind_combo)
 
         self.seed_spin = QSpinBox()
-        self.seed_spin.setRange(0, 2_147_483_647)
-        self.seed_spin.setValue(42)
-        generation_form.addRow("Seed:", self.seed_spin)
+        self.seed_spin.setRange(-1, 2_147_483_647)
+        self.seed_spin.setSpecialValueText("Авто")
+        self.seed_spin.setValue(-1)
+        seed_row = QHBoxLayout()
+        seed_row.addWidget(self.seed_spin, 1)
+        self.btn_auto_seed = QPushButton("Авто")
+        self.btn_auto_seed.setToolTip("Выбирать случайный Seed при каждой генерации")
+        self.btn_auto_seed.clicked.connect(lambda: self.seed_spin.setValue(-1))
+        seed_row.addWidget(self.btn_auto_seed)
+        generation_form.addRow("Seed:", seed_row)
+        seed_hint = QLabel("В режиме «Авто» каждый раз создаётся новая задача. Введите Seed из сводки для повтора.")
+        seed_hint.setWordWrap(True)
+        seed_hint.setObjectName("MutedLabel")
+        generation_form.addRow(seed_hint)
 
         self.btn_generate = QPushButton("Сгенерировать")
         self.btn_generate.setProperty("role", "primary")
         generation_form.addRow(self.btn_generate)
 
-        self.btn_resize = QPushButton("Применить размер")
-        self.btn_resize.setToolTip("Изменить размер текущей матрицы, сохранив её левый верхний блок.")
-        generation_form.addRow(self.btn_resize)
         controls_layout.addWidget(generation)
 
-        actions = QGroupBox("Данные")
+        actions = QGroupBox("Текущая матрица")
         actions_layout = QVBoxLayout(actions)
         actions_layout.setSpacing(8)
-        self.btn_recalc = QPushButton("Пересчитать по координатам")
+        self.btn_resize = QPushButton("Изменить размер")
+        self.btn_resize.setToolTip("Изменить размер текущей матрицы, сохранив её левый верхний блок.")
+        actions_layout.addWidget(self.btn_resize)
+
+        self.btn_recalc = QPushButton("Пересчитать по X/Y (евклидовы)")
         self.btn_recalc.setToolTip("Заменить матрицу евклидовыми расстояниями по X/Y.")
         actions_layout.addWidget(self.btn_recalc)
         self.btn_clear = QPushButton("Очистить")
         actions_layout.addWidget(self.btn_clear)
         controls_layout.addWidget(actions)
-
-        hint = QGroupBox("Как это работает")
-        hint_layout = QVBoxLayout(hint)
-        hint_label = QLabel(
-            "На вкладке «Решение» выберите алгоритм Литтла для поиска оптимального тура. "
-            "Венгерский метод даёт нижнюю оценку и может вернуть несколько подциклов."
-        )
-        hint_label.setWordWrap(True)
-        hint_label.setObjectName("MutedLabel")
-        hint_layout.addWidget(hint_label)
-        controls_layout.addWidget(hint)
 
         self.info_label = QLabel()
         self.info_label.setWordWrap(True)
@@ -148,6 +151,12 @@ class DataTab(QWidget):
         splitter.addWidget(scroll)
 
         self.tabs = QTabWidget()
+        self.summary = QLabel()
+        self.summary.setObjectName("SelectionSummary")
+        self.summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.summary.setWordWrap(True)
+        layout.insertWidget(1, self.summary)
         self.matrix_table = MatrixTableWidget()
         self.city_table = CityTableWidget()
         self.preview_canvas = TourCanvas()
@@ -163,24 +172,34 @@ class DataTab(QWidget):
         self.btn_save.clicked.connect(self.save_dialog)
         self.btn_paste.clicked.connect(self.paste_dialog)
         self.btn_generate.clicked.connect(self.generate)
+        self.n_spin.valueChanged.connect(self._update_size_actions)
         self.btn_resize.clicked.connect(self.apply_size)
         self.btn_recalc.clicked.connect(self.recalculate_from_coordinates)
         self.btn_clear.clicked.connect(self.clear)
-        self.matrix_table.matrixEdited.connect(self._on_matrix_edited)
-        self.city_table.citiesEdited.connect(self._on_cities_edited)
-        self._set_buttons_enabled(False)
+        self.matrix_table.matrixEdited.connect(self._on_edited)
+        self.city_table.citiesEdited.connect(self._on_edited)
+        self.btn_save.setEnabled(False)
+        self.btn_clear.setEnabled(False)
+        self.btn_recalc.setEnabled(False)
+        self.btn_resize.setEnabled(False)
 
     # ------------------------------------------------------------- lifecycle
     def set_instance(self, instance: Instance, *, emit: bool = False) -> None:
         self._loading = True
         try:
-            self._instance = instance
-            self.n_spin.setValue(instance.n)
             self.matrix_table.set_instance(instance)
             self.city_table.set_instance(instance)
             self.preview_canvas.plot(instance, None)
+            self._instance = instance
+            self.n_spin.setValue(instance.n)
             self._update_info()
-            self._set_buttons_enabled(True)
+            self._valid = True
+            self.btn_save.setEnabled(True)
+            self.btn_clear.setEnabled(True)
+            self._update_size_actions()
+            self.matrix_table.scrollToTop()
+            self.matrix_table.horizontalScrollBar().setValue(0)
+            self.matrix_table.clearSelection()
         finally:
             self._loading = False
         if emit:
@@ -205,19 +224,43 @@ class DataTab(QWidget):
             return None
 
     # --------------------------------------------------------------- actions
+    def _update_size_actions(self) -> None:
+        target = self.n_spin.value()
+        current = self._instance.n if self._instance else target
+        self.btn_generate.setText(f"Сгенерировать {target} × {target}")
+        self.btn_resize.setEnabled(current != target and self._valid)
+        self.btn_resize.setText(
+            f"Изменить размер с {current} до {target}" if current != target
+            else "Изменить размер"
+        )
+
     def generate(self) -> None:
+        seed = self.seed_spin.value()
+        if seed == -1:
+            seed = randbelow(self.seed_spin.maximum() + 1)
         try:
             instance = generate_instance(
                 self.n_spin.value(),
                 kind=str(self.kind_combo.currentData()),
-                seed=self.seed_spin.value(),
+                seed=seed,
             )
+            instance.metadata["seed"] = seed
         except (InstanceError, ValueError) as exc:
             QMessageBox.critical(self, "Ошибка генерации", str(exc))
             return
+        repeated = (
+            self._valid and self._instance is not None
+            and self._instance.metadata.get("seed") == seed
+            and self._instance.name == instance.name
+            and np.array_equal(instance.matrix, self._instance.matrix)
+            and instance.cities == self._instance.cities
+        )
+        if repeated:
+            self.statusMessage.emit("Получены те же данные. Выберите Seed «Авто» или укажите другое число.")
+            return
         self.set_instance(instance, emit=True)
         self.statusMessage.emit(
-            f"Сгенерировано: {instance.n} городов, {instance.name.lower()}."
+            f"Матрица {instance.n} × {instance.n} заполнена. Seed: {seed}."
         )
 
     def apply_size(self) -> None:
@@ -236,22 +279,24 @@ class DataTab(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
 
+        original = self._instance
+        if original is None:
+            return
         matrix = np.full((target, target), np.inf, dtype=float)
-        cities: list[City] = []
-        if self._instance is not None:
-            keep = min(current, target)
-            matrix[:keep, :keep] = self._instance.matrix[:keep, :keep]
-            cities = list(self._instance.cities[:target])
+        keep = min(current, target)
+        matrix[:keep, :keep] = original.matrix[:keep, :keep]
+        cities = list(original.cities[:target])
         np.fill_diagonal(matrix, np.inf)
         while len(cities) < target:
             cities.append(City(name=f"C{len(cities) + 1}"))
         instance = Instance(
             matrix=matrix,
-            name=self._instance.name if self._instance else "Новая задача",
+            name="Матрица после изменения размера",
             cities=cities,
         )
         self.set_instance(instance, emit=True)
-        self.statusMessage.emit(f"Размер матрицы: {target}×{target}.")
+        note = " Новые дороги нужно заполнить вручную." if target > current else ""
+        self.statusMessage.emit(f"Размер матрицы: {target}×{target}.{note}")
 
     def load_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -366,12 +411,12 @@ class DataTab(QWidget):
         self.statusMessage.emit("Матрица пересчитана по координатам (евклидова метрика).")
 
     def clear(self) -> None:
-        n = self.n_spin.value()
+        n = self.matrix_table.rowCount()
         matrix = np.full((n, n), np.inf, dtype=float)
         cities = [City(name=f"C{i + 1}") for i in range(n)]
         instance = Instance(matrix=matrix, name="Новая задача", cities=cities)
         self.set_instance(instance, emit=True)
-        self.statusMessage.emit("Матрица очищена: заполните стоимости или нажмите «Сгенерировать».")
+        self.statusMessage.emit("Матрица очищена. Заполните стоимости или сгенерируйте новую задачу.")
 
     def _load_example(self, factory) -> None:
         try:
@@ -383,43 +428,31 @@ class DataTab(QWidget):
         self.statusMessage.emit(f"Загружен пример: {instance.name}.")
 
     # --------------------------------------------------------------- details
-    def _on_matrix_edited(self) -> None:
+    def _on_edited(self) -> None:
         if self._loading:
             return
         instance = self.current_instance()
         if instance is None:
+            self.summary.setText("Проверьте значения в матрице и координаты городов. Решение временно недоступно.")
+            self.info_label.setText("Исправьте данные, чтобы продолжить.")
+            self.preview_canvas.plot(None, None)
+            self._valid = False
+            self.btn_save.setEnabled(False)
+            self.btn_resize.setEnabled(False)
+            self.btn_recalc.setEnabled(False)
+            self.instanceChanged.emit(None)
             return
-        self._instance = instance
-        self._update_info()
-        self.preview_canvas.plot(instance, None)
-        self.instanceChanged.emit(instance)
-
-    def _on_cities_edited(self) -> None:
-        if self._loading:
-            return
-        try:
-            cities = self.city_table.cities()
-        except ValueError as exc:
-            self.statusMessage.emit(f"Ошибка координат: {exc}")
-            return
-        if self._instance is None or len(cities) != self._instance.n:
-            return
-        try:
-            matrix = self.matrix_table.matrix()
-            instance = Instance(
-                matrix=matrix,
-                name=self._instance.name,
-                cities=cities,
-                metadata=dict(self._instance.metadata),
-            )
-        except (InstanceError, ValueError) as exc:
-            self.statusMessage.emit(f"Ошибка данных: {exc}")
-            return
+        instance.metadata.pop("seed", None)
+        instance.metadata["symmetric"] = instance.is_symmetric()
         self._instance = instance
         self.matrix_table.set_labels(instance.labels)
+        self._valid = True
+        self.btn_save.setEnabled(True)
         self._update_info()
+        self._update_size_actions()
         self.preview_canvas.plot(instance, None)
         self.instanceChanged.emit(instance)
+        self.statusMessage.emit("Данные обновлены.")
 
     def _update_info(self) -> None:
         instance = self._instance
@@ -430,21 +463,14 @@ class DataTab(QWidget):
         coords = "координаты есть" if instance.has_coordinates else "координат нет"
         total = instance.n * (instance.n - 1)
         finite = instance.finite_edge_count
-        text = (
-            f"<b>{instance.n} городов</b><br>"
-            f"{symmetry} · {coords}<br>"
-            f"допустимых рёбер: {finite} из {total}"
-        )
+        seed = instance.metadata.get("seed")
+        suffix = f"    ·    Seed {seed}" if seed is not None else ""
+        self.summary.setText(f"{instance.name}    ·    {instance.n} × {instance.n}{suffix}")
+        self.btn_recalc.setEnabled(instance.has_coordinates)
+        text = f"{symmetry} · {coords}<br>допустимых рёбер: {finite} из {total}"
         if instance.warnings:
-            warnings = "<br>".join(instance.warnings)
+            warnings = "<br>".join(instance.warnings[:2])
+            if len(instance.warnings) > 2:
+                warnings += f"<br>Ещё предупреждений: {len(instance.warnings) - 2}"
             text += f"<br><span style='color:#b45309'>{warnings}</span>"
         self.info_label.setText(text)
-
-    def _set_buttons_enabled(self, enabled: bool) -> None:
-        for button in (
-            self.btn_save,
-            self.btn_recalc,
-            self.btn_clear,
-            self.btn_resize,
-        ):
-            button.setEnabled(enabled)

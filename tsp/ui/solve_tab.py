@@ -223,15 +223,18 @@ class SolveTab(QWidget):
     def is_busy(self) -> bool:
         return self._busy
 
-    def set_instance(self, instance: Instance) -> None:
+    def set_instance(self, instance: Instance | None) -> None:
         self._instance = instance
         self._solution = None
         self.canvas.plot(instance, None)
         self._clear_result()
         self.banner.setVisible(False)
         self.log.clear()
-        self._append_log(f"Данные: {instance.n} городов, {instance.name}.")
-        self.btn_solve.setEnabled(not self._busy)
+        if instance is None:
+            self._append_log("Исправьте ошибки на вкладке «Данные».")
+        else:
+            self._append_log(f"Данные: {instance.n} городов, {instance.name}.")
+        self.btn_solve.setEnabled(instance is not None and not self._busy)
         self.btn_export_json.setEnabled(False)
         self.btn_export_csv.setEnabled(False)
 

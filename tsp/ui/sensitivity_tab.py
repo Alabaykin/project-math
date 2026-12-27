@@ -85,6 +85,7 @@ class SensitivityTab(QWidget):
     def set_solution(self, solution: Solution | None) -> None:
         self._solution = solution
         if solution is None:
+            self.context_label.setText(self.context_label.text().split("\n")[0])
             return
         if solution.is_tour:
             text = f"Последнее решение: тур, стоимость {solution.cost:.3f}."
