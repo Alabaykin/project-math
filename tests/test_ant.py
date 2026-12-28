@@ -49,6 +49,39 @@ class AntColonyTests(unittest.TestCase):
         self.assertEqual(first.tour, second.tour)
         self.assertEqual(first.cost, second.cost)
 
+    def test_construct_tour_starts_at_requested_vertex(self):
+        import random
+
+        from tsp.solvers.ant_colony_algorithm import (
+            INITIAL_PHEROMONE_LEVEL,
+            Graph,
+            Pheromones,
+            _build_attractiveness,
+            _construct_tour,
+        )
+
+        matrix = np.array(
+            [
+                [np.inf, 2.0, 5.0, 4.0],
+                [2.0, np.inf, 3.0, 6.0],
+                [5.0, 3.0, np.inf, 1.0],
+                [4.0, 6.0, 1.0, np.inf],
+            ]
+        )
+        graph = Graph.from_matrix(matrix)
+        pheromones = Pheromones(graph, initial_level=INITIAL_PHEROMONE_LEVEL)
+        weights = _build_attractiveness(graph, 3.0)
+        for start in range(graph.vertex_count):
+            with self.subTest(start=start):
+                tour = _construct_tour(
+                    graph, weights, random.Random(1), start
+                )
+                self.assertIsNotNone(tour)
+                path, _ = tour
+                self.assertEqual(path[0], start)
+                self.assertEqual(path[-1], start)
+                self.assertEqual(sorted(path[:-1]), list(range(graph.vertex_count)))
+
     def test_never_better_than_exact_optimum(self):
         rng = np.random.default_rng(42)
         for n in range(2, 8):

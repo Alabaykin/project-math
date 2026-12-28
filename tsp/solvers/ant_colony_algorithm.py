@@ -1,8 +1,4 @@
-"""Муравьиный алгоритм (Ant System) — перенос Nim-реализации.
-
-Алгоритмическая часть повторяет реализацию из
-`Education/3_sem/Algos/ant_algorythm`:
-
+"""
 * граф задаётся матрицей расстояний (`inf` — запрещённое ребро);
 * феромоны хранятся для существующих рёбер и ограничены
   `min_level..max_level`;
@@ -10,12 +6,13 @@
   `tau_ij^alpha * (1 / w_ij)^beta`;
 * на каждой итерации муравьи строят туры, затем феромоны испаряются
   и откладываются на турах валидных муравьёв (`Q / длина`);
-* все муравьи стартуют из вершины 0.
+* каждый муравей стартует из случайной вершины (воспроизводимо по seed).
 
 Отличия только в интеграции и оптимизации: тяжёлые вычисления
 переведены на NumPy, случайность вынесена в `random.Random`, добавлены
 остановка по стагнации и хуки остановки/прогресса.
 """
+
 
 from __future__ import annotations
 
@@ -301,15 +298,16 @@ def _construct_tour(
     graph: Graph,
     transition_weights: np.ndarray,
     rng: random.Random,
+    start_vertex: int,
 ) -> tuple[list[int], float] | None:
-    """Один муравей строит тур по готовым весам переходов."""
+    """Один муравей строит тур по готовым весам переходов из start_vertex."""
     n = graph.vertex_count
     weights = graph.weights
     finite = graph.finite
     visited = np.zeros(n, dtype=bool)
-    visited[0] = True
-    path = [0]
-    current = 0
+    visited[start_vertex] = True
+    path = [start_vertex]
+    current = start_vertex
     length = 0.0
     visited_count = 1
 
@@ -335,9 +333,9 @@ def _construct_tour(
         visited_count += 1
         path.append(current)
 
-    if current != 0 and finite[current, 0]:
-        length += float(weights[current, 0])
-        path.append(0)
+    if current != start_vertex and finite[current, start_vertex]:
+        length += float(weights[current, start_vertex])
+        path.append(start_vertex)
         return path, length
     return None
 
@@ -395,7 +393,10 @@ def run_ant_colony_optimization(
                 aborted = True
                 break
 
-            tour = _construct_tour(graph, transition_weights, rng)
+            start_vertex = rng.randrange(graph.vertex_count)
+            tour = _construct_tour(
+                graph, transition_weights, rng, start_vertex
+            )
             if tour is None:
                 continue
             path, length = tour
