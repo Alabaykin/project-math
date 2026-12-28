@@ -132,7 +132,7 @@ class SolveTab(QWidget):
         result_form.addRow("Gap:", self.lbl_gap)
         right_layout.addWidget(result_group)
 
-        cycles_group = QGroupBox("Циклы назначения")
+        cycles_group = QGroupBox("Маршрут и циклы")
         cycles_layout = QVBoxLayout(cycles_group)
         self.cycles_table = QTableWidget(0, 4)
         self.cycles_table.setHorizontalHeaderLabels(["#", "Длина", "Стоимость", "Маршрут"])
@@ -148,7 +148,7 @@ class SolveTab(QWidget):
         cycles_layout.addWidget(self.cycles_table)
         right_layout.addWidget(cycles_group)
 
-        options_group = QGroupBox("Параметры B&B")
+        options_group = QGroupBox("Параметры поиска")
         options_form = QFormLayout(options_group)
         options_form.setSpacing(6)
         self.time_limit_spin = QDoubleSpinBox()
@@ -166,10 +166,10 @@ class SolveTab(QWidget):
         options_form.addRow("Лимит времени:", self.time_limit_spin)
         options_form.addRow("Лимит узлов:", self.max_nodes_spin)
         options_form.addRow("Допустимый gap:", self.gap_spin)
-        options_hint = QLabel("Параметры используются алгоритмом Литтла. Для венгерского метода недоступны.")
-        options_hint.setWordWrap(True)
-        options_hint.setObjectName("MutedLabel")
-        options_form.addRow(options_hint)
+        self.options_hint = QLabel()
+        self.options_hint.setWordWrap(True)
+        self.options_hint.setObjectName("MutedLabel")
+        options_form.addRow(self.options_hint)
         right_layout.addWidget(options_group)
 
         self.aco_group = QGroupBox("Параметры ACO")
@@ -266,6 +266,7 @@ class SolveTab(QWidget):
             self.solver_combo.addItem(info.display_name, info.key)
             index = self.solver_combo.count() - 1
             self.solver_combo.setItemData(index, info.description, Qt.ItemDataRole.ToolTipRole)
+        self.solver_combo.setCurrentIndex(self.solver_combo.findData("little"))
         self.solver_combo.blockSignals(False)
         self._on_solver_changed()
 
@@ -380,6 +381,15 @@ class SolveTab(QWidget):
         self.gap_spin.setEnabled(enabled and caps.supports_gap_tolerance)
         show_ant = bool(caps.supports_ant_parameters)
         self.aco_group.setVisible(show_ant)
+        if caps.supports_gap_tolerance:
+            self.options_hint.setText(
+                "Лимит может остановить поиск до первого тура. При разрыве 0 % Литтл "
+                "продолжает поиск до доказательства оптимальности или остановки."
+            )
+        elif show_ant:
+            self.options_hint.setText("Лимит времени действует на все итерации ACO.")
+        else:
+            self.options_hint.setText("Этот метод не использует параметры поиска.")
         for widget in (
             self.aco_ants_spin,
             self.aco_iterations_spin,
@@ -458,7 +468,7 @@ class SolveTab(QWidget):
 
         status_text = {
             SolutionStatus.OPTIMAL_TOUR: "Оптимальный тур",
-            SolutionStatus.ASSIGNMENT: "Assignment (не тур)",
+            SolutionStatus.ASSIGNMENT: "Назначение (не тур)",
             SolutionStatus.INFEASIBLE: "Нет решения",
             SolutionStatus.TIMEOUT: "Лимит времени",
             SolutionStatus.CANCELLED: "Поиск остановлен",
@@ -513,10 +523,11 @@ class SolveTab(QWidget):
 
         self._append_log(solution.message)
         stats = solution.stats
-        stats_line = (
-            f"Время: {stats.elapsed:.3f} с · задач о назначениях: {stats.assignment_solves} "
-            f"· узлов: {stats.nodes_explored} · отсечено: {stats.nodes_pruned}"
-        )
+        stats_line = f"Время: {stats.elapsed:.3f} с"
+        if stats.nodes_explored:
+            stats_line += f" · узлов: {stats.nodes_explored} · отсечено: {stats.nodes_pruned}"
+        if stats.assignment_solves:
+            stats_line += f" · задач о назначениях: {stats.assignment_solves}"
         if "iterations_completed" in stats.extra:
             stats_line += (
                 f" · итераций: {stats.extra['iterations_completed']}"

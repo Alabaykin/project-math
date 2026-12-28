@@ -13,8 +13,11 @@ import numpy as np
 from ..cycles import extract_cycles
 from ..models import Instance, Solution, SolutionStatus, SolverCapabilities, SolverOptions, SolverStats
 from .base import Solver
-from .hungarian_algorithm import solve_assignment
 from .registry import register_solver
+
+
+# При заполнении очереди продолжаем текущую ветвь в глубину.
+_QUEUE_MATRIX_BUDGET = 64 * 1024 * 1024
 
 
 @dataclass
@@ -97,6 +100,8 @@ class LittleSolver(Solver):
         cities = list(range(n))
         root = _Node(instance.matrix.copy(), cities, cities, [-1] * n)
         queue = []
+        queue_limit = max(1, _QUEUE_MATRIX_BUDGET // root.matrix.nbytes)
+        pending = []
         serial = count()
         best = math.inf
         cycles = []
@@ -112,8 +117,12 @@ class LittleSolver(Solver):
             if node.bound >= best:
                 stats.nodes_pruned += 1
                 return
-            # При равных границах сначала углубляемся в выбранную ветвь.
-            heapq.heappush(queue, (node.bound, -node.depth, next(serial), node))
+            if pending or len(queue) >= queue_limit:
+                # Минимум по всему стеку нужен для корректного gap при остановке.
+                minimum = min(node.bound, pending[-1][0]) if pending else node.bound
+                pending.append((minimum, node))
+            else:
+                heapq.heappush(queue, (node.bound, -node.depth, next(serial), node))
             if trace and stats.nodes_explored <= 12:
                 options.report(f"{action} · H = {node.bound:g}\n{_matrix_text(node, labels)}")
 
@@ -127,10 +136,13 @@ class LittleSolver(Solver):
         status = SolutionStatus.OPTIMAL_TOUR
         message = "Оптимальность маршрута доказана."
         last_report = started
-        while queue:
-            lower = queue[0][0]
+        while queue or pending:
+            lower = min(
+                queue[0][0] if queue else math.inf,
+                pending[-1][0] if pending else math.inf,
+            )
             if lower >= best:
-                stats.nodes_pruned += len(queue)
+                stats.nodes_pruned += len(queue) + len(pending)
                 if trace:
                     options.report(f"Осталось ветвей: {len(queue)}. Их оценки H ≥ {lower:g}. "
                                    f"Улучшить тур за {best:g} невозможно.")
@@ -155,23 +167,21 @@ class LittleSolver(Solver):
                                f"лучший тур: {cost_text}")
                 last_report = now
 
-            _, _, _, node = heapq.heappop(queue)
+            if pending:
+                _, node = pending.pop()
+            else:
+                _, _, _, node = heapq.heappop(queue)
             stats.nodes_explored += 1
             stats.max_depth = max(stats.max_depth, node.depth)
-            # Дополнительная оценка на оставшейся матрице. Храним её
-            # отдельно, чтобы при следующей редукции не учесть сумму дважды.
-            relaxed = solve_assignment(node.matrix)
-            stats.assignment_solves += 1
-            if not relaxed.feasible or node.bound + relaxed.cost >= best:
+            if node.bound >= best:
                 stats.nodes_pruned += 1
                 continue
-            successor = node.successor.copy()
-            for row, col in enumerate(relaxed.successor):
-                successor[node.rows[row]] = node.cols[col]
-            candidate = extract_cycles(np.array(successor), instance.matrix)
-            if len(candidate) == 1:
-                # Минимальное назначение уже является туром — узел решён.
-                if candidate[0].cost < best:
+            if len(node.rows) == 1:
+                # Редукция проверила допустимость последней дуги.
+                successor = node.successor.copy()
+                successor[node.rows[0]] = node.cols[0]
+                candidate = extract_cycles(np.array(successor), instance.matrix)
+                if len(candidate) == 1 and candidate[0].cost < best:
                     best = candidate[0].cost
                     cycles = candidate
                     assignment = tuple(successor)
@@ -182,7 +192,6 @@ class LittleSolver(Solver):
             edge = f"{labels[node.rows[i]]} → {labels[node.cols[j]]}"
             if trace and stats.nodes_explored <= 12:
                 options.report(f"Узел {stats.nodes_explored} · H = {node.bound:g} · "
-                               f"подциклов: {len(candidate)} · "
                                f"штраф за запрет {edge} = {penalty:g}")
             enqueue(_include(node, i, j), f"Берём {edge}")
             if math.isfinite(penalty):
@@ -194,7 +203,6 @@ class LittleSolver(Solver):
                 stats.nodes_pruned += 1
 
         if status != SolutionStatus.OPTIMAL_TOUR:
-            lower = queue[0][0]
             message += " Показан лучший найденный тур." if cycles else " Тур пока не найден."
         elif cycles:
             lower = best

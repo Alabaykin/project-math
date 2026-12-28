@@ -213,8 +213,19 @@ def apply_theme(app: QApplication) -> None:
             font-weight: 700;
             color: #0f172a;
         }
+        QGroupBox QLabel {
+            background-color: transparent;
+        }
         QLabel#MutedLabel {
-            color: #64748b;
+            color: #475569;
+        }
+        QLabel#SelectionSummary {
+            background-color: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1e40af;
+            border-radius: 7px;
+            padding: 8px 12px;
+            font-weight: 600;
         }
         QLabel#Banner {
             border-radius: 8px;

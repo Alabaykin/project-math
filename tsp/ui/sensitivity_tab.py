@@ -53,7 +53,6 @@ class SensitivityTab(QWidget):
             "• Параметрический анализ: платные дороги, подорожание топлива на участке, закрытие дороги.",
             "• Монте-Карло: случайные возмущения матрицы и частота рёбер в оптимальных турах.",
             "• Структурные сценарии: удаление города, добавление города, изменение размерности.",
-            "• Сравнение LP-чувствительности assignment-релаксации с точными интервалами TSP.",
         ):
             label = QLabel(text)
             label.setWordWrap(True)
@@ -89,11 +88,6 @@ class SensitivityTab(QWidget):
             return
         if solution.is_tour:
             text = f"Последнее решение: тур, стоимость {solution.cost:.3f}."
-        elif solution.cycles:
-            text = (
-                f"Последнее решение: assignment из {solution.cycle_count} циклов "
-                f"(не тур). Устойчивость тура пока не считается."
-            )
         else:
             text = solution.message
         self.context_label.setText(self.context_label.text().split("\n")[0] + "\n" + text)

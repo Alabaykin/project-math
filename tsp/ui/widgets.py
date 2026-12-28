@@ -216,7 +216,7 @@ def node_positions(instance: Instance) -> np.ndarray:
 
 
 class TourCanvas(FigureCanvasQTAgg):
-    """Холст с городами и циклами назначения/туром."""
+    """Холст с городами и маршрутом."""
 
     _PALETTE = [
         "#2563eb",
@@ -271,7 +271,7 @@ class TourCanvas(FigureCanvasQTAgg):
         elif solution.is_tour:
             title = f"Тур: стоимость {self._format_cost(solution.cost)}"
         else:
-            title = f"Assignment: {len(cycles)} циклов (не тур)"
+            title = f"Циклов: {len(cycles)}"
         if not instance.has_coordinates:
             title += " · схематичная раскладка"
         self.ax.set_title(title, fontsize=11, fontweight="bold", color="#0f172a")

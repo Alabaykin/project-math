@@ -4,10 +4,12 @@ import itertools
 import math
 import threading
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from tsp.examples import example_little, example_two_clusters
+from tsp.generate import generate_instance
 from tsp.models import Instance, SolutionStatus, SolverOptions
 from tsp.solvers import get_solver
 
@@ -62,14 +64,10 @@ class LittleTests(unittest.TestCase):
             self.assertEqual(result.lower_bound, 11 if options.max_nodes else 4)
 
     def test_gap_keeps_incumbent_without_claiming_optimality(self):
-        instance = Instance(np.array([
-            [0, 14, 11, 17, 3],
-            [18, 0, 10, 14, 10],
-            [6, 16, 0, 6, 10],
-            [16, 8, 10, 0, 3],
-            [2, 2, 17, 16, 0],
-        ]))
-        result = self.solver.solve(instance, SolverOptions(gap_tolerance=0.1))
+        instance = generate_instance(7, seed=1)
+        # При обходе в глубину первый тур может быть дороже оценки соседней ветви.
+        with patch("tsp.solvers.little._QUEUE_MATRIX_BUDGET", 1):
+            result = self.solver.solve(instance, SolverOptions(gap_tolerance=0.1))
         self.assertEqual(result.status, SolutionStatus.GAP_REACHED)
         self.assertTrue(result.is_tour)
         self.assertGreater(result.gap_percent, 0)
@@ -77,6 +75,40 @@ class LittleTests(unittest.TestCase):
         optimum = self.solver.solve(instance)
         self.assertLessEqual(result.lower_bound, optimum.cost)
         self.assertLessEqual(optimum.cost, result.cost)
+
+    def test_large_instance_starts_with_reduction(self):
+        instance = generate_instance(90, "euclidean", 38)
+        result = self.solver.solve(instance, SolverOptions(max_nodes=1))
+        self.assertEqual(result.status, SolutionStatus.NODE_LIMIT)
+        self.assertEqual(result.stats.nodes_explored, 1)
+        self.assertEqual(result.stats.assignment_solves, 0)
+        self.assertFalse(result.is_tour)
+        self.assertTrue(math.isfinite(result.lower_bound))
+
+    def test_five_cities_by_hand(self):
+        instance = Instance(np.array([
+            [0, 3, 9, 11, 12],
+            [4, 0, 8, 6, 9],
+            [4, 7, 0, 2, 5],
+            [9, 12, 8, 0, 5],
+            [6, 7, 1, 3, 0],
+        ]))
+        result = self.solver.solve(instance)
+        self.assertEqual(result.tour, (0, 1, 3, 4, 2))
+        self.assertEqual(result.cost, 19)
+        self.assertEqual(result.lower_bound, 19)
+        self.assertEqual(result.stats.assignment_solves, 0)
+
+    def test_depth_first_fallback(self):
+        instance = generate_instance(7, seed=0)
+        optimum = self.solver.solve(instance)
+        with patch("tsp.solvers.little._QUEUE_MATRIX_BUDGET", 1):
+            limited = self.solver.solve(instance, SolverOptions(max_nodes=3))
+            self.assertLessEqual(limited.lower_bound, optimum.cost)
+            self.assertLessEqual(optimum.cost, limited.cost)
+            result = self.solver.solve(instance)
+            self.assertEqual(result.status, SolutionStatus.OPTIMAL_TOUR)
+            self.assertEqual(result.cost, optimum.cost)
 
     def test_against_enumeration(self):
         rng = np.random.default_rng(42)

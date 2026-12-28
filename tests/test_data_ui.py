@@ -117,3 +117,18 @@ class DataUiTests(unittest.TestCase):
         self.assertEqual(tab.matrix_table.item(0, 1).text(), "12")
         self.assertTrue(np.isinf(tab.matrix_table.matrix()[18]).all())
         self.assertEqual(self.window.solve_tab._instance.n, 19)
+
+    def test_little_default_and_aco_switch(self):
+        tab = self.window.solve_tab
+        self.assertEqual(tab.solver_combo.currentData(), "little")
+        self.assertTrue(tab.aco_group.isHidden())
+        self.assertTrue(tab.max_nodes_spin.isEnabled())
+        self.assertTrue(tab.gap_spin.isEnabled())
+        tab.solver_combo.setCurrentIndex(tab.solver_combo.findData("ant"))
+        tab.aco_ants_spin.setValue(7)
+        self.assertFalse(tab.aco_group.isHidden())
+        tab.solver_combo.setCurrentIndex(tab.solver_combo.findData("little"))
+        self.assertTrue(tab.aco_group.isHidden())
+        self.assertEqual(tab._collect_solver_extra(tab._current_solver_info()), {})
+        tab.solver_combo.setCurrentIndex(tab.solver_combo.findData("ant"))
+        self.assertEqual(tab.aco_ants_spin.value(), 7)
