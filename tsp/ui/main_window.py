@@ -115,6 +115,8 @@ class MainWindow(QMainWindow):
         self.solve_tab.busyChanged.connect(self._on_solve_busy)
         self.compare_tab.statusMessage.connect(self._show_status)
         self.compare_tab.busyChanged.connect(self._on_compare_busy)
+        self.compare_tab.littleReady.connect(self.sensitivity_tab.set_solution)
+        self.sensitivity_tab.busyChanged.connect(self._on_sensitivity_busy)
 
     def _load_initial_instance(self) -> None:
         instance = example_five()
@@ -126,7 +128,6 @@ class MainWindow(QMainWindow):
         self._last_solution = None
         self.solve_tab.set_instance(instance)
         self.compare_tab.set_instance(instance)
-        self.sensitivity_tab.set_solution(None)
         self.sensitivity_tab.set_instance(instance)
         if instance is None:
             self.instance_status.setText("Ошибка ввода")
@@ -144,10 +145,17 @@ class MainWindow(QMainWindow):
 
     def _on_solve_busy(self, busy: bool) -> None:
         self.compare_tab.setEnabled(not busy)
+        self.sensitivity_tab.setEnabled(not busy)
         self._on_busy_changed(busy)
 
     def _on_compare_busy(self, busy: bool) -> None:
         self.solve_tab.setEnabled(not busy)
+        self.sensitivity_tab.setEnabled(not busy)
+        self._on_busy_changed(busy)
+
+    def _on_sensitivity_busy(self, busy: bool) -> None:
+        self.solve_tab.setEnabled(not busy)
+        self.compare_tab.setEnabled(not busy)
         self._on_busy_changed(busy)
 
     def _on_busy_changed(self, busy: bool) -> None:
@@ -155,7 +163,7 @@ class MainWindow(QMainWindow):
         self.data_tab.setEnabled(not busy)
         self.menuBar().setEnabled(not busy)
         self.statusBar().showMessage(
-            "Идёт поиск решения…" if busy else "Готово", 0 if busy else 4000
+            "Идёт расчёт…" if busy else "Готово", 0 if busy else 4000
         )
 
     def _show_status(self, message: str) -> None:
@@ -192,7 +200,7 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.solve_tab.is_busy or self.compare_tab.is_busy:
+        if self.solve_tab.is_busy or self.compare_tab.is_busy or self.sensitivity_tab.is_busy:
             QMessageBox.information(
                 self,
                 "Идёт поиск",

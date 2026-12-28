@@ -87,10 +87,26 @@ def example_asymmetric() -> Instance:
     )
 
 
+def example_sensitivity() -> Instance:
+    """Запрет A → B повышает оптимум с 19 до 27."""
+    return Instance(
+        name="Устойчивость · пять городов",
+        cities=[City(name) for name in "ABCDE"],
+        matrix=np.array([
+            [np.inf, 3, 9, 11, 12],
+            [4, np.inf, 8, 6, 9],
+            [4, 7, np.inf, 2, 5],
+            [9, 12, 8, np.inf, 5],
+            [6, 7, 1, 3, np.inf],
+        ]),
+    )
+
+
 def example_list() -> list[tuple[str, object]]:
     return [
         ("Пять городов", example_five),
         ("Литтл · четыре города", example_little),
         ("Два кластера (подциклы)", example_two_clusters),
         ("Асимметричная матрица", example_asymmetric),
+        ("Устойчивость · пять городов", example_sensitivity),
     ]

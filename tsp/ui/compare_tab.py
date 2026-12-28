@@ -96,6 +96,7 @@ class ComparisonWorker(QObject):
 
 
 class CompareTab(QWidget):
+    littleReady = Signal(object)
     statusMessage = Signal(str)
     busyChanged = Signal(bool)
 
@@ -297,6 +298,8 @@ class CompareTab(QWidget):
 
     def _on_finished(self, results: dict) -> None:
         self._results = dict(results)
+        if "little" in results:
+            self.littleReady.emit(results["little"])
         self.progress_label.setText("Сравнение завершено.")
         self._display_results()
         self.statusMessage.emit("Сравнение Литтла и ACO завершено.")

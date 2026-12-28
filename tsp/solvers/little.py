@@ -89,6 +89,7 @@ class LittleSolver(Solver):
         supports_max_nodes=True,
         supports_gap_tolerance=True,
         supports_cancel=True,
+        supports_sensitivity=True,
     )
 
     def solve(self, instance: Instance, options: SolverOptions | None = None) -> Solution:
