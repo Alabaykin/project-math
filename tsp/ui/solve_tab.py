@@ -404,9 +404,8 @@ class SolveTab(QWidget):
         else:
             self.btn_stop.setToolTip("Запросить остановку поиска.")
 
-    def _collect_solver_extra(self, info) -> dict:
-        if not info.capabilities.supports_ant_parameters:
-            return {}
+    def aco_parameters(self) -> dict:
+        """Текущие параметры ACO из группы «Параметры ACO»."""
         return {
             "num_ants": self.aco_ants_spin.value(),
             "num_iterations": self.aco_iterations_spin.value(),
@@ -417,6 +416,11 @@ class SolveTab(QWidget):
             "initial_level": self.aco_initial_spin.value(),
             "stagnation_limit": self.aco_stagnation_spin.value(),
         }
+
+    def _collect_solver_extra(self, info) -> dict:
+        if not info.capabilities.supports_ant_parameters:
+            return {}
+        return self.aco_parameters()
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
